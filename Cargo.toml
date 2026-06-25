@@ -1,0 +1,17 @@
+[package]
+name = "csvq-requote"
+version = "0.1.0"
+edition = "2021"
+authors = ["Karolina Lewandowski"]
+license = "MIT"
+description = "Re-quote CSV fields according to RFC 4180"
+
+[lib]
+name = "csvq"
+path = "src/lib.rs"
+
+[[bin]]
+name = "csvq"
+path = "src/main.rs"
+
+[dependencies]
