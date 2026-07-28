@@ -1,9 +1,17 @@
+//! RFC 4180 field re-quoting.
+//!
+//! `parse` walks a document once and returns logical records. `requote` puts
+//! those records back together with quoting decided from scratch, so a
+//! hand-edited file comes out canonical.
+
 use std::fmt;
 
-/// Errors raised while reading a document.
+/// Problems raised while reading a CSV document.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CsvError {
+    /// A quoted field reached the end of the document without closing.
     UnclosedQuote { line: usize },
+    /// A bare quote appeared inside an unquoted field under `--strict`.
     QuoteInUnquotedField { line: usize },
 }
 
@@ -25,11 +33,14 @@ impl std::error::Error for CsvError {}
 /// Record separator used when the document is written back out.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LineEnding {
+    /// RFC 4180 default.
     CrLf,
+    /// Convenience for tools that only speak Unix line endings.
     Lf,
 }
 
 impl LineEnding {
+    /// The literal bytes this separator stands for.
     pub fn as_str(self) -> &'static str {
         match self {
             LineEnding::CrLf => "\r\n",
@@ -39,6 +50,9 @@ impl LineEnding {
 }
 
 /// Split a document into records of raw field values.
+///
+/// With `strict` disabled a stray quote is kept as data instead of failing,
+/// which matches what most spreadsheet exports actually contain.
 pub fn parse(input: &str, strict: bool) -> Result<Vec<Vec<String>>, CsvError> {
     let mut records: Vec<Vec<String>> = Vec::new();
     let mut record: Vec<String> = Vec::new();
@@ -101,6 +115,25 @@ pub fn parse(input: &str, strict: bool) -> Result<Vec<Vec<String>>, CsvError> {
     Ok(records)
 }
 
+/// Whether a value has to be wrapped in quotes to survive a round trip.
+pub fn needs_quotes(field: &str) -> bool {
+    field.contains(',')
+        || field.contains('"')
+        || field.contains('\n')
+        || field.contains('\r')
+        || field.starts_with(' ')
+        || field.ends_with(' ')
+}
+
+/// Quote a single value, doubling any quote characters inside it.
+pub fn encode_field(field: &str) -> String {
+    if needs_quotes(field) {
+        format!("\"{}\"", field.replace('"', "\"\""))
+    } else {
+        field.to_string()
+    }
+}
+
 /// Rewrite a whole document with canonical quoting.
 pub fn requote(input: &str, ending: LineEnding, strict: bool) -> Result<String, CsvError> {
     let records = parse(input, strict)?;
@@ -113,19 +146,7 @@ pub fn requote(input: &str, ending: LineEnding, strict: bool) -> Result<String, 
             if field_index > 0 {
                 out.push(',');
             }
-            let needs = field.contains(',')
-                || field.contains('"')
-                || field.contains('\n')
-                || field.contains('\r')
-                || field.starts_with(' ')
-                || field.ends_with(' ');
-            if needs {
-                out.push('"');
-                out.push_str(&field.replace('"', "\"\""));
-                out.push('"');
-            } else {
-                out.push_str(field);
-            }
+            out.push_str(&encode_field(field));
         }
     }
     if !records.is_empty() {
